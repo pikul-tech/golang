@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -242,6 +243,24 @@ func handleConnection(conn net.Conn) {
 				time.Sleep(200 * time.Millisecond)
 			}
 		}
+
+	} else if (len(data) >= 4) && (data[0] == 'S' && data[3] == 'E') {
+		pdfFilename := fmt.Sprintf("%s.png", baseFilename)
+		outputFile, err := os.Create(pdfFilename)
+		if err != nil {
+			fmt.Printf("Błąd tworzenia pliku: %v\n", err)
+			return
+		}
+
+		img, err := renderTSPL(data)
+		if err != nil {
+			return
+		}
+
+		if err := png.Encode(outputFile, img); err != nil {
+			return
+		}
+		defer closeAndCopy(outputFile, fmt.Sprintf("print_%s.png", timestamp))
 
 	} else {
 		fmt.Printf("To nie jest ZPL - zapisano jako %s.bin\n", baseFilename)

@@ -1,0 +1,17 @@
+{
+    "sqltools.connections": [
+    
+        {
+            "ssh": "Disabled",
+            "previewLimit": 50,
+            "server": "192.168.99.252",
+            "port": 5432,
+            "driver": "PostgreSQL",
+            "name": "Niebieska",
+            "group": "ERP",
+            "database": "niebieska",
+            "username": "pikul",
+            "password": "Pa$msz#123"
+        }
+    ]
+}

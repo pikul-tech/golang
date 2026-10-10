@@ -1,2 +1,4 @@
 github.com/OpenPrinting/goipp v1.2.0 h1:qeB3GyhhB7NM16quwyl51CsTEHFb9chZXAprt+00NKo=
 github.com/OpenPrinting/goipp v1.2.0/go.mod h1:ot2iw+QF7fVLaX+55JUNlF5YSDNiXVo2LRAv21iGcQI=
+github.com/evermile/go-zpl v0.0.0-20231029131221-08b5401e76c1 h1:3UJnnjVxZRpdpJRWx5jwuTQTOxdLOLrNXvTNaGet4tY=
+github.com/evermile/go-zpl v0.0.0-20231029131221-08b5401e76c1/go.mod h1:vM5RrH6Cs3CxkfHhKp3hXazQt6EUrYNFkKwxXbccIRQ=
