@@ -6,6 +6,21 @@ import (
 	"time"
 )
 
+func socketSend(address string, data []byte) ([]byte, error) {
+	conn, err := net.DialTimeout("tcp", address, 3*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	// wyślij
+	_, err = conn.Write(data)
+	if err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
 func socketSendReceive(address string, data []byte) ([]byte, error) {
 	conn, err := net.DialTimeout("tcp", address, 3*time.Second)
 	if err != nil {
@@ -19,7 +34,7 @@ func socketSendReceive(address string, data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	// timeout na odpowiedź
+	//timeout na odpowiedź
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 
 	// odbierz

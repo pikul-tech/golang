@@ -111,7 +111,7 @@ func main() {
 
 	fmt.Println("--- Łączenie z portem 9100 ---")
 
-	conn, err := net.DialTimeout("tcp", "127.0.0.1:9100", 10*time.Second)
+	conn, err := net.DialTimeout("tcp", "192.168.20.158:9100", 10*time.Second)
 	if err != nil {
 		fmt.Printf("❌ Błąd połączenia na porcie 9100: %v\n", err)
 		fmt.Println("   Sprawdź czy drukarka jest podłączona i nasłuchuje na porcie 9100")

@@ -1,0 +1,21 @@
+cześć Szymon
+mam do ciebie pytanie, jako do użytkownika kluczowego, odnośnie etykiet.
+W FW mamy poniższy zapis.        
+
+W planach produkcyjnych należy dodać nowy przycisk „Etykiety        
+eEksport”. Zaznaczając dany symbol w planie produkcyjnym i        
+klikając ten przycisk wyskoczy okienko z wyborem kontrahenta, dla        
+którego są stworzone etykiety. Po wybraniu kontrahenta, wyskoczy        
+okienko z wyborem nazwy drukarki, na której pracownik chce        
+wydrukować etykietę, oraz informacja na jakim rozmiarze etykiety        
+będzie wydruk. Pracownik potwierdzając wybór, rozpoczyna proces        
+drukowania. System drukuje etykiety zgodnie z wartością z kolumny        
+„Ilość pozostała do wyprodukowania”. Lista dostępnych        
+etykiet i rozmiarów prezentowana pracownikowi w planach        
+produkcyjnych jest generowana na podstawie konfiguracji etykiet        
+zapisanych w module „Etykiety eksport” (pkt. IV.6 i IV.7).
+
+
+
+
+[5,200][3,200][3,200][4,200][2,200][2,200][1,200][2,200][3,200][4,200][5,200]

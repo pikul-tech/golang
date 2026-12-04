@@ -119,11 +119,115 @@ func closeAndCopy(file *os.File, destination string) {
 }
 
 func handleConnection(conn net.Conn) {
+
 	defer conn.Close()
 
 	timestamp := time.Now().Format("20060102_150405.000")
 
 	fmt.Println(fmt.Sprintf("%s, Połączenie 9100: %s", timestamp, conn.RemoteAddr()))
+
+	done := make(chan struct{})
+	defer close(done)
+
+	// Kanał z danymi wydruku
+	printData := make(chan []byte, 100)
+
+	// Goroutine odbierająca dane z socketu
+	go func() {
+
+		defer close(printData)
+
+		buf := make([]byte, 65536)
+		var pending []byte
+
+		statusCommand := []byte{0x27, '!', '?'}
+
+		for {
+
+			n, err := conn.Read(buf)
+
+			if n > 0 {
+
+				pending = append(pending, buf[:n]...)
+
+				for {
+
+					idx := bytes.Index(pending, statusCommand)
+
+					if idx < 0 {
+
+						// Zachowujemy końcówkę mogącą być początkiem komendy
+						keep := len(statusCommand) - 1
+
+						if len(pending) > keep {
+
+							writeData := make([]byte, len(pending)-keep)
+							copy(writeData, pending[:len(pending)-keep])
+
+							select {
+							case printData <- writeData:
+							case <-done:
+								return
+							}
+
+							pending = pending[len(pending)-keep:]
+						}
+
+						break
+					}
+
+					// Przekazujemy dane poprzedzające zapytanie statusowe
+					if idx > 0 {
+
+						writeData := make([]byte, idx)
+						copy(writeData, pending[:idx])
+
+						select {
+						case printData <- writeData:
+						case <-done:
+							return
+						}
+					}
+
+					fmt.Println("Odpytanie urządzenia o status")
+
+					// Odpowiedź na zapytanie statusowe
+					_, err := conn.Write([]byte{0x20})
+
+					if err != nil {
+						fmt.Println("Błąd wysyłania statusu:", err)
+						return
+					}
+
+					// Usuwamy zapytanie statusowe
+					pending = pending[idx+len(statusCommand):]
+				}
+			}
+
+			if err != nil {
+
+				if err != io.EOF {
+					fmt.Println("Błąd 9100:", err)
+				}
+
+				break
+			}
+		}
+
+		// Przekazujemy pozostałe dane
+		if len(pending) > 0 {
+
+			writeData := make([]byte, len(pending))
+			copy(writeData, pending)
+
+			select {
+			case printData <- writeData:
+			case <-done:
+				return
+			}
+		}
+
+	}()
 
 	err := os.MkdirAll("jobs", 0755)
 	if err != nil {
@@ -139,50 +243,33 @@ func handleConnection(conn net.Conn) {
 		fmt.Println("Błąd pliku:", err)
 		return
 	}
-	//defer binFile.Close()
+
 	defer closeAndCopy(binFile, fmt.Sprintf("print_%s.bin", timestamp))
 
 	// Zbieramy wszystkie dane
 	var allData bytes.Buffer
-	buf := make([]byte, 65536)
 
-	for {
-		n, err := conn.Read(buf)
-		if n > 0 {
-			allData.Write(buf[:n])
-			binFile.Write(buf[:n])
-			fmt.Printf("9100: odebrano %d bajtów (łącznie: %d)\n", n, allData.Len())
-			// if len(buf) >= 5 && (buf[0] == 0x1b && buf[1] == 0x21 && buf[2] == 0x53 && buf[3] == 0x0d && buf[4] == 0x0a) {
-			// 	conn.Write([]byte{0x02, 0x40, 0x40, 0x40, 0x40, 0x03, 0x0D, 0x0A})
-			// 	fmt.Printf("Odesłano odpowiedź do drukarki")
-			// 	return
-			// }
-		}
-		if err != nil {
-			if err != io.EOF {
-				fmt.Println("Błąd 9100:", err)
-			}
-			break
-		}
+	for chunk := range printData {
+
+		allData.Write(chunk)
+		binFile.Write(chunk)
+
+		fmt.Printf("9100: odebrano %d bajtów (łącznie: %d)\n",
+			len(chunk), allData.Len())
 	}
 
 	data := allData.Bytes()
+
 	fmt.Printf("Łącznie odebrano %d bajtów\n", len(data))
 
 	if len(data) == 0 {
 		fmt.Println("Brak danych")
 		return
 	}
-	// if len(data) >= 5 && (data[0] == 0x1b && data[1] == 0x21 && data[2] == 0x53 && data[3] == 0x0d && data[4] == 0x0a) {
-	// 	conn.Write([]byte{0x02, 0x40, 0x40, 0x40, 0x40, 0x03, 0x0D, 0x0A})
-	// 	fmt.Printf("Odesłano odpowiedź do drukarki")
-	// 	return
-	// }
-	//1B 21 53 0D 0A
-	//02 40 40 40 40 03 0D 0A
 
 	// Sprawdź czy to ZPL
 	if len(data) >= 2 && ((data[0] == '^' && data[1] == 'X') || data[0] == '~') {
+
 		fmt.Println("Wykryto kod ZPL, konwertowanie do PDF...")
 
 		copies := splitZPLCopies(data)
@@ -195,27 +282,33 @@ func handleConnection(conn net.Conn) {
 
 		// Grupuj po 50 etykiet na plik PDF
 		groupSize := 50
-		numGroups := (len(copies) + groupSize - 1) / groupSize // zaokrąglenie w górę
+		numGroups := (len(copies) + groupSize - 1) / groupSize
 		fmt.Printf("Dzielę na %d grup po %d etykiet\n", numGroups, groupSize)
 
 		for groupIdx := 0; groupIdx < numGroups; groupIdx++ {
+
 			start := groupIdx * groupSize
 			end := start + groupSize
+
 			if end > len(copies) {
 				end = len(copies)
 			}
 
 			group := copies[start:end]
-			fmt.Printf("Grupa %d: etykiety %d-%d (%d sztuk)\n", groupIdx+1, start+1, end, len(group))
+
+			fmt.Printf("Grupa %d: etykiety %d-%d (%d sztuk)\n",
+				groupIdx+1, start+1, end, len(group))
 
 			// Połącz wszystkie etykiety z grupy w jeden ZPL
 			var combinedZPL bytes.Buffer
+
 			for _, zplData := range group {
 				combinedZPL.Write(zplData)
 			}
 
 			// Zapisz jako pojedynczy PDF (z wieloma stronami)
 			pdfFilename := fmt.Sprintf("%s_%d_%d.pdf", baseFilename, start+1, end)
+
 			outputFile, err := os.Create(pdfFilename)
 			if err != nil {
 				fmt.Printf("Błąd tworzenia pliku: %v\n", err)
@@ -224,17 +317,23 @@ func handleConnection(conn net.Conn) {
 
 			// Konwertuj połączony ZPL do PDF
 			err = convertZPLToPDF(combinedZPL.Bytes(), outputFile)
-			defer closeAndCopy(outputFile, fmt.Sprintf("print_%s_%d_%d.pdf", timestamp, start+1, end))
-			//outputFile.Close()
+
+			defer closeAndCopy(outputFile,
+				fmt.Sprintf("print_%s_%d_%d.pdf", timestamp, start+1, end))
 
 			if err != nil {
 				fmt.Printf("Błąd konwersji grupy %d: %v\n", groupIdx+1, err)
 			} else {
+
 				if info, err := os.Stat(pdfFilename); err == nil && info.Size() > 0 {
+
 					fmt.Printf("✅ Zapisano: %s (%d bajtów, %d etykiet)\n",
 						pdfFilename, info.Size(), len(group))
+
 				} else {
+
 					fmt.Printf("⚠️ Plik %s jest pusty!\n", pdfFilename)
+
 				}
 			}
 
@@ -244,8 +343,12 @@ func handleConnection(conn net.Conn) {
 			}
 		}
 
-	} else if (len(data) >= 4) && (data[0] == 'S' && data[3] == 'E') {
+	} else if len(data) >= 4 && data[0] == 'S' && data[3] == 'E' {
+
+		fmt.Println("Drukowanie...")
+
 		pdfFilename := fmt.Sprintf("%s.png", baseFilename)
+
 		outputFile, err := os.Create(pdfFilename)
 		if err != nil {
 			fmt.Printf("Błąd tworzenia pliku: %v\n", err)
@@ -260,12 +363,19 @@ func handleConnection(conn net.Conn) {
 		if err := png.Encode(outputFile, img); err != nil {
 			return
 		}
+
 		defer closeAndCopy(outputFile, fmt.Sprintf("print_%s.png", timestamp))
 
 	} else {
-		fmt.Printf("To nie jest ZPL - zapisano jako %s.bin\n", baseFilename)
+		var ext string = "bin"
+		if bytes.HasPrefix(data, []byte("%PDF")) {
+			ext = "pdf"
+		}
+		fmt.Printf("To nie jest ZPL - zapisano jako %s.%s\n", baseFilename, ext)
 		fmt.Printf("Pierwsze bajty: %x\n", data[:min(16, len(data))])
+
 	}
+
 	timestamp = time.Now().Format("20060102_150405.000")
 
 	fmt.Println(fmt.Sprintf("%s, Rozłączono 9100: %s", timestamp, conn.RemoteAddr()))
@@ -669,16 +779,6 @@ func handleGetPrinterAttributes(w http.ResponseWriter, r *http.Request, req *goi
 	fmt.Println("-----------------------")
 	writeIPPResponse(w, resp)
 }
-
-// func createOutputWriter1(filename string) (io.Writer, error) {
-// 	// Tworzy plik (lub nadpisuje jeśli istnieje)
-// 	file, err := os.Create(filename)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	// UWAGA: plik MUSI być zamknięty po zakończeniu!
-// 	return file, nil
-// }
 
 func createOutputWriter(filename string) (*os.File, error) {
 	return os.Create(filename)
@@ -1105,23 +1205,6 @@ func handleGetJobAttributes(w http.ResponseWriter, req *goipp.Message) {
 	writeIPPResponse(w, resp)
 }
 
-// func handleCancelJob(
-// 	w http.ResponseWriter,
-// 	req *goipp.Message,
-// ) {
-// 	fmt.Println("IPP: Cancel-Job")
-
-// 	resp := goipp.NewResponse(
-// 		req.Version,
-// 		goipp.StatusOk,
-// 		req.RequestID,
-// 	)
-
-// 	addOperationAttributes(resp)
-
-// 	writeIPPResponse(w, resp)
-// }
-
 func handleCancelJob(w http.ResponseWriter, req *goipp.Message) {
 	fmt.Println("IPP: Cancel-Job")
 
@@ -1209,11 +1292,7 @@ func main() {
 	hostname, err := os.Hostname()
 
 	if err != nil {
-		fmt.Println(
-			"Nie można pobrać hostname:",
-			err,
-		)
-
+		fmt.Println("Nie można pobrać hostname:", err)
 		return
 	}
 
@@ -1227,40 +1306,23 @@ func main() {
 		9100 RAW
 	*/
 
-	listener, err := net.Listen(
-		"tcp4",
-		fmt.Sprintf(
-			"0.0.0.0:%d",
-			rawPort,
-		),
-	)
+	listener, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", rawPort))
 
 	if err != nil {
-		fmt.Println(
-			"Nie można uruchomić 9100:",
-			err,
-		)
-
+		fmt.Println("Nie można uruchomić 9100:", err)
 		return
 	}
 
 	defer listener.Close()
 
-	fmt.Printf(
-		"Emulator RAW nasłuchuje na 0.0.0.0:%d...\n",
-		rawPort,
-	)
+	fmt.Printf("Emulator RAW nasłuchuje na 0.0.0.0:%d...\n", rawPort)
 
 	go func() {
 		for {
 			conn, err := listener.Accept()
 
 			if err != nil {
-				fmt.Println(
-					"Błąd 9100:",
-					err,
-				)
-
+				fmt.Println("Błąd 9100:", err)
 				continue
 			}
 
